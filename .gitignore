@@ -1,0 +1,6 @@
+/thoughstream
+*.db
+*.db-shm
+*.db-wal
+/certs/
+/data/
