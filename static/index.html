@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0e0e10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="color-scheme" content="dark">
+<title>ThoughStream</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<style>
+  :root {
+    --bg: #0e0e10;
+    --bar: #16161a;
+    --line: #232329;
+    --text: #ececf0;
+    --dim: #8a8a93;
+    --accent: #7ad7ff;
+    --danger: #ff7a90;
+    --radius: 10px;
+    --pad: 12px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    overscroll-behavior-y: contain;
+  }
+  body {
+    display: flex; flex-direction: column;
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+  }
+  header {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px var(--pad); background: var(--bar);
+    border-bottom: 1px solid var(--line);
+    min-height: 44px;
+  }
+  header .room {
+    flex: 1; min-width: 0;
+    font-size: 14px; color: var(--dim);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  header .room b { color: var(--text); font-weight: 600; }
+  header button {
+    appearance: none; border: 1px solid var(--line); background: transparent;
+    color: var(--text); padding: 6px 10px; border-radius: 8px;
+    font-size: 13px; cursor: pointer; touch-action: manipulation;
+  }
+  header button:active { background: var(--line); }
+  #feed {
+    flex: 1 1 auto; overflow-y: auto;
+    padding: var(--pad);
+    display: flex; flex-direction: column; gap: 8px;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+  }
+  #feed .empty {
+    margin: auto; color: var(--dim); font-size: 14px; text-align: center;
+  }
+  .note {
+    position: relative;
+    padding: 10px 12px 8px;
+    background: #18181d;
+    border-radius: var(--radius);
+    border-left: 3px solid var(--c, var(--dim));
+    word-wrap: break-word; overflow-wrap: anywhere;
+    cursor: pointer;
+    transition: background 0.15s;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .note:active { background: #1e1e25; }
+  .note.mine { background: #181c20; }
+  .note.pending { opacity: 0.55; }
+  .note.failed { border-left-color: var(--danger); opacity: 0.85; }
+  .note .body { white-space: pre-wrap; }
+  .note .body a { color: var(--accent); }
+  .note .meta {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 4px;
+    font-size: 11px; color: var(--dim);
+  }
+  .note .meta .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--c, var(--dim));
+    flex: 0 0 8px;
+  }
+  .note .meta .undo {
+    margin-left: auto;
+    background: none; border: none; color: var(--dim);
+    font-size: 11px; padding: 2px 4px; cursor: pointer;
+  }
+  .note .meta .undo:hover { color: var(--danger); }
+  form#composer {
+    flex: 0 0 auto;
+    display: flex; align-items: flex-end; gap: 8px;
+    padding: 8px var(--pad);
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+    background: var(--bar);
+    border-top: 1px solid var(--line);
+  }
+  #composer textarea {
+    flex: 1;
+    appearance: none; -webkit-appearance: none;
+    background: #1c1c22; color: var(--text);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 10px 12px;
+    font: inherit; resize: none;
+    min-height: 40px; max-height: 35vh;
+    line-height: 1.4;
+    outline: none;
+  }
+  #composer textarea:focus { border-color: var(--accent); }
+  #composer button {
+    appearance: none;
+    background: var(--accent); color: #06121a;
+    border: none; border-radius: var(--radius);
+    padding: 0 16px; height: 40px;
+    font: inherit; font-weight: 600; cursor: pointer;
+    touch-action: manipulation;
+  }
+  #composer button:disabled { opacity: 0.4; }
+  #toast {
+    position: fixed; left: 50%; bottom: 25%;
+    transform: translateX(-50%);
+    background: #2a2a32; color: var(--text);
+    padding: 8px 14px; border-radius: 999px;
+    font-size: 13px;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.15s;
+    z-index: 10;
+  }
+  #toast.show { opacity: 1; }
+  @media (min-width: 720px) {
+    body { max-width: 720px; margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="room">room <b id="slug"></b></div>
+  <button id="btn-share" title="Copy room link">share</button>
+  <button id="btn-copyall" title="Copy notes">copy</button>
+</header>
+<main id="feed" aria-live="polite"></main>
+<form id="composer" autocomplete="off">
+  <textarea id="input" rows="1" placeholder="thought…"
+    autocomplete="off" autocapitalize="sentences" spellcheck="true"
+    inputmode="text" enterkeyhint="send" maxlength="4096"></textarea>
+  <button id="send" type="submit" aria-label="send">send</button>
+</form>
+<div id="toast" role="status"></div>
+
+<script>
+(() => {
+  const slug = location.pathname.split('/').pop();
+  document.getElementById('slug').textContent = slug;
+
+  const feed = document.getElementById('feed');
+  const input = document.getElementById('input');
+  const composer = document.getElementById('composer');
+  const sendBtn = document.getElementById('send');
+  const toastEl = document.getElementById('toast');
+
+  const QKEY = 'ts.queue.' + slug;
+  const SKEY = 'ts.since.' + slug;
+  let lastID = +(localStorage.getItem(SKEY) || 0);
+  const byClient = new Map(); // client_id -> {el, note}
+
+  // ---------- toast ----------
+  let toastT;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => toastEl.classList.remove('show'), 1100);
+  }
+
+  // ---------- rendering ----------
+  const URL_RE = /\bhttps?:\/\/[^\s<>"']+/g;
+  function escapeHTML(s) {
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function renderBody(text) {
+    const safe = escapeHTML(text);
+    return safe.replace(URL_RE, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+  }
+  function relTime(ms) {
+    const s = Math.max(1, Math.floor((Date.now() - ms) / 1000));
+    if (s < 60) return s + 's';
+    const m = Math.floor(s/60); if (m < 60) return m + 'm';
+    const h = Math.floor(m/60); if (h < 24) return h + 'h';
+    const d = Math.floor(h/24); return d + 'd';
+  }
+
+  function buildNote(n) {
+    const el = document.createElement('div');
+    el.className = 'note' + (n.mine ? ' mine' : '') + (n.pending ? ' pending' : '');
+    el.style.setProperty('--c', n.color);
+    el.dataset.cid = n.client_id;
+    el.innerHTML = `
+      <div class="body">${renderBody(n.body)}</div>
+      <div class="meta">
+        <span class="dot" aria-hidden="true"></span>
+        <time datetime="${new Date(n.created_at).toISOString()}">${relTime(n.created_at)}</time>
+      </div>`;
+    // Tap-to-copy (clicks on links pass through).
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      copy(n.body);
+    });
+    return el;
+  }
+
+  function attachUndo(el, cid) {
+    const meta = el.querySelector('.meta');
+    if (meta.querySelector('.undo')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'undo';
+    btn.textContent = 'undo';
+    btn.addEventListener('click', (e) => { e.stopPropagation(); undo(cid); });
+    meta.appendChild(btn);
+    setTimeout(() => btn.remove(), 60_000);
+  }
+
+  function nearBottom() {
+    return feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+  }
+  function scrollToBottom() {
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function upsertNote(n) {
+    const existing = byClient.get(n.client_id);
+    if (existing) {
+      // Reconcile optimistic with server-confirmed.
+      existing.note = { ...existing.note, ...n, pending: false };
+      existing.el.classList.remove('pending');
+      existing.el.style.setProperty('--c', n.color);
+      const time = existing.el.querySelector('time');
+      time.dateTime = new Date(n.created_at).toISOString();
+      time.textContent = relTime(n.created_at);
+      if (n.mine) attachUndo(existing.el, n.client_id);
+      if (n.id > lastID) { lastID = n.id; localStorage.setItem(SKEY, lastID); }
+      return;
+    }
+    if (n.deleted) return;
+    const el = buildNote(n);
+    if (n.mine && !n.pending && Date.now() - n.created_at < 60_000) {
+      attachUndo(el, n.client_id);
+    }
+    byClient.set(n.client_id, { el, note: n });
+    const stick = nearBottom();
+    feed.appendChild(el);
+    removeEmpty();
+    if (stick) scrollToBottom();
+    if (n.id > lastID) { lastID = n.id; localStorage.setItem(SKEY, lastID); }
+  }
+
+  function removeNote(cid) {
+    const e = byClient.get(cid);
+    if (!e) return;
+    e.el.remove();
+    byClient.delete(cid);
+    if (byClient.size === 0) showEmpty();
+  }
+
+  function showEmpty() {
+    if (feed.querySelector('.empty')) return;
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = 'jot a thought.';
+    feed.appendChild(d);
+  }
+  function removeEmpty() {
+    const e = feed.querySelector('.empty');
+    if (e) e.remove();
+  }
+
+  // ---------- copy ----------
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('copied');
+    } catch {
+      // Fallback.
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('copied'); } catch { toast('copy failed'); }
+      ta.remove();
+    }
+  }
+
+  document.getElementById('btn-share').addEventListener('click', async () => {
+    const url = location.href;
+    if (navigator.share) {
+      try { await navigator.share({ url, title: 'ThoughStream' }); return; } catch {}
+    }
+    copy(url);
+  });
+  document.getElementById('btn-copyall').addEventListener('click', () => {
+    const lines = [...feed.querySelectorAll('.note .body')].map(b => b.innerText);
+    if (!lines.length) { toast('nothing to copy'); return; }
+    copy(lines.join('\n'));
+  });
+
+  // ---------- send ----------
+  function newClientID() {
+    const b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    return [...b].map(x => x.toString(16).padStart(2,'0')).join('');
+  }
+
+  function autoresize() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.35) + 'px';
+  }
+  input.addEventListener('input', autoresize);
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      composer.requestSubmit();
+    }
+  });
+
+  composer.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const body = input.value.trim();
+    if (!body) return;
+    const cid = newClientID();
+    const note = {
+      client_id: cid,
+      body,
+      color: 'var(--dim)', // placeholder until server assigns
+      created_at: Date.now(),
+      mine: true,
+      pending: true,
+    };
+    upsertNote(note);
+    scrollToBottom();
+    input.value = '';
+    autoresize();
+    input.focus();
+    enqueue({ cid, body });
+    drain();
+  });
+
+  // ---------- offline queue ----------
+  function loadQueue() {
+    try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch { return []; }
+  }
+  function saveQueue(q) {
+    localStorage.setItem(QKEY, JSON.stringify(q));
+  }
+  function enqueue(item) {
+    const q = loadQueue();
+    q.push({ ...item, attempts: 0 });
+    saveQueue(q);
+  }
+
+  let draining = false;
+  async function drain() {
+    if (draining) return;
+    draining = true;
+    try {
+      let q = loadQueue();
+      while (q.length) {
+        const item = q[0];
+        try {
+          const res = await fetch(`/api/r/${slug}/notes`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ client_id: item.cid, body: item.body }),
+          });
+          if (!res.ok) throw new Error('http ' + res.status);
+          const n = await res.json();
+          n.mine = true;
+          upsertNote(n);
+          q.shift();
+          saveQueue(q);
+        } catch (err) {
+          item.attempts = (item.attempts || 0) + 1;
+          saveQueue(q);
+          const e = byClient.get(item.cid);
+          if (e && item.attempts >= 3) e.el.classList.add('failed');
+          // Back off: stop draining; will retry on online/visibility/reconnect.
+          break;
+        }
+      }
+    } finally {
+      draining = false;
+    }
+  }
+
+  // ---------- undo ----------
+  async function undo(cid) {
+    try {
+      const res = await fetch(`/api/r/${slug}/notes/${cid}`, { method: 'DELETE' });
+      if (res.status === 204) removeNote(cid);
+    } catch {}
+  }
+
+  // ---------- initial load + SSE ----------
+  async function loadHistory() {
+    try {
+      const res = await fetch(`/api/r/${slug}/notes?since=0&limit=200`);
+      if (!res.ok) return;
+      const notes = await res.json();
+      if (!notes.length) { showEmpty(); return; }
+      for (const n of notes) upsertNote(n);
+      scrollToBottom();
+    } catch {
+      // network error: empty for now
+    }
+  }
+
+  let es;
+  function connectStream() {
+    if (es) try { es.close(); } catch {}
+    es = new EventSource(`/api/r/${slug}/stream`);
+    es.addEventListener('note', (e) => {
+      try { upsertNote(JSON.parse(e.data)); } catch {}
+    });
+    es.addEventListener('delete', (e) => {
+      try { removeNote(JSON.parse(e.data).client_id); } catch {}
+    });
+    es.onerror = () => {
+      // Browser auto-reconnects EventSource. On open, we re-fetch missed.
+    };
+    es.onopen = async () => {
+      // Catch up anything missed while disconnected.
+      if (lastID > 0) {
+        try {
+          const res = await fetch(`/api/r/${slug}/notes?since=${lastID}&limit=500`);
+          if (res.ok) {
+            const notes = await res.json();
+            for (const n of notes) upsertNote(n);
+          }
+        } catch {}
+      }
+      drain();
+    };
+  }
+
+  // Refresh relative timestamps every 30s.
+  setInterval(() => {
+    document.querySelectorAll('#feed time').forEach(t => {
+      const d = new Date(t.dateTime).getTime();
+      t.textContent = relTime(d);
+    });
+  }, 30_000);
+
+  window.addEventListener('online', () => { connectStream(); drain(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) drain();
+  });
+
+  // ---------- service worker ----------
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
+  // Boot.
+  loadHistory().then(connectStream);
+  // Touch-tap on body keeps focus in composer for one-tap typing.
+  feed.addEventListener('click', (e) => {
+    if (e.target === feed) input.focus();
+  });
+})();
+</script>
+</body>
+</html>
